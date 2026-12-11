@@ -1,0 +1,21 @@
+# EXAMPLE ONLY: a small pool for the fictional product marketing manager in templates/criteria.example.yaml.
+# Onboarding replaces it with 15-30 companies picked for you (user/company-criteria.md says what fits).
+#
+# Company ATS pool (L2). Format: provider:slug (greenhouse, lever or ashby).
+# Every entry was verified against its live public endpoint (HTTP 200 + valid jobs payload,
+# company identity checked) on the `verified` date: python src/fetch_ats.py verify <ats> --name <company>
+# last_match: last date the board had a role passing criteria.yaml filters (null = none yet).
+# Prune rule (company-criteria.md): remove after 60 days with no matching roles,
+# counting from last_match, or from added if there has never been a match.
+companies:
+  # --- Austin area
+  - {company: "AlertMedia", ats: "greenhouse:alertmedia", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "Austin HQ; emergency communication SaaS; Product Marketing Manager open at verify"}
+  - {company: "ZenBusiness", ats: "greenhouse:zenbusiness", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "Austin HQ; small-business formation and services platform"}
+  # --- Fintech / HR and payroll (profile.favored_domains)
+  - {company: "Mercury", ats: "greenhouse:mercury", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "banking for startups; remote US; two PMM roles open at verify"}
+  - {company: "Brex", ats: "greenhouse:brex", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "corporate cards and spend management"}
+  - {company: "Ramp", ats: "ashby:ramp", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "spend management for finance teams"}
+  - {company: "Gusto", ats: "greenhouse:gusto", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "payroll and HR software for small businesses"}
+  # --- Other B2B SaaS
+  - {company: "Vanta", ats: "ashby:vanta", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "security compliance automation; PMM role open at verify (remote US)"}
+  - {company: "Outreach", ats: "lever:outreach", added: 2026-12-10, verified: 2026-12-10, last_match: null, note: "sales engagement platform for revenue teams"}

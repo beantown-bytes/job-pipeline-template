@@ -1,0 +1,28 @@
+# Every installed package, direct and indirect, as the daily run's .venv has them (pip freeze, 2026-12-10,
+# Python 3.15.2). Used as `pip install -r requirements.txt -c constraints.txt`, so indirect packages
+# (pandas, numpy, ...) can't drift either. Regenerate after changing requirements.txt.
+annotated-types==0.8.0
+beautifulsoup4==4.15.0
+certifi==2026.10.23
+cffi==2.1.1
+charset-normalizer==3.5.2
+curl_cffi==0.17.0
+idna==3.20
+markdownify==1.2.3
+numpy==2.5.5
+pandas==3.1.1
+pillow==13.0.0
+pycparser==3.12
+pydantic==2.14.3
+pydantic_core==2.50.4
+python-dateutil==4.0.0
+python-jobspy==1.4.1
+PyYAML==6.0.3
+reportlab==5.1.0
+requests==2.34.2
+six==1.17.0
+soupsieve==4.1.1
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0

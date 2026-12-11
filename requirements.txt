@@ -1,0 +1,10 @@
+# Direct dependencies, pinned to what the daily run uses (Python 3.15.2, see .python-version).
+# Install with the full set of indirect versions too:
+#   pip install -r requirements.txt -c constraints.txt
+# To upgrade: bump one pin on purpose, reinstall, run `python -m unittest discover -s tests`, then
+# regenerate constraints.txt from `pip freeze` (keep its header). python-jobspy scrapes sites that change
+# often, so a bump should be a deliberate, tested change.
+python-jobspy==1.4.1
+requests==2.34.2
+pyyaml==6.0.3
+reportlab==5.1.0

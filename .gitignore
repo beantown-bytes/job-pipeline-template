@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+user/logs/*.log
+user/new/*.json
+user/new/*.html
+!user/new/.gitkeep
+.idea/
+*.pdf
+*.swp
+scripts/launchd/

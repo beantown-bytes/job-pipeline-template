@@ -1,0 +1,188 @@
+# Scheduled run: daily job matches
+
+The daily run is unattended. Something fires every hour inside the run window, and an agent follows
+`AGENTS.md`. The repo is the source of truth: the run prompt (`scripts/headless-prompt.md`) points at
+`AGENTS.md`, so changing the pipeline never means editing the schedule. Pick one trigger below, and
+never run two at once: they race.
+
+## How a run works (any tool)
+None of this depends on the scheduler or the agent:
+- **Hourly check.** Every firing starts with `python src/run_daily.py --check`, which is cheap and needs
+  no agent. It prints one status:
+  - `run`: a run is due;
+  - `last-check`: a run is due, and this is the last check of the day;
+  - `done`: today's delivered marker exists;
+  - `outside-window`: a weekend, or outside the window;
+  - `invalid-config`: `user/criteria.yaml` has problems, listed on the following lines.
+- **Run window.** `delivery.run_window` in `user/criteria.yaml` gives the time zone, the first and last
+  hour, and weekdays only or not. `--check` enforces it, whatever the scheduler fires. So a firing at a
+  wrong hour, or one launchd replays after the Mac sleeps, stops at the check.
+- **Delivered marker.** `user/new/YYYY-MM-DD-delivered.json` means "done for today", and only it. The
+  shortlist .md is written before delivery, so a failed send leaves no marker and the next hourly
+  check retries. The last check of the day sends a "run failed" note instead (by `delivery.method`).
+
+## Trigger 1: launchd or cron + `scripts/run-headless.sh` (recommended)
+The scheduler fires `scripts/run-headless.sh` hourly. The script runs `--check` in the shell, so `done`
+and `outside-window` firings never start an agent. When a run is due, it starts the headless agent with
+the prompt and adds what a bare scheduled task doesn't have:
+- a lock, so one run at a time;
+- a time limit, so a hung run can't block the later checks;
+- the checkout guard ("Working on the pipeline" below);
+- the "run failed" note, even when the run can't start;
+- a log line per firing and a macOS notification when a run fails.
+
+### The agent: `AGENT_CMD`
+`AGENT_CMD` is the agent's command, as words separated by spaces. It defaults to `claude -p`.
+- **Claude Code** (`claude …`): the runner adds the prompt and this repo's unattended options: the
+  permission allowlist `scripts/headless-settings.json`, no permission prompts, plain text output.
+  Anything the allowlist doesn't name is denied, never prompted. Extra flags go in `AGENT_CMD`, e.g.
+  `AGENT_CMD="claude -p --model sonnet"`.
+- **Any other agent:** the runner adds only the prompt, as the last argument, so the agent brings its
+  own sandbox and approval flags. Codex, for example:
+  ```bash
+  AGENT_CMD="codex exec --sandbox workspace-write --config sandbox_workspace_write.network_access=true"
+  ```
+  Codex reads `AGENTS.md` itself. Its `workspace-write` sandbox blocks the network unless you turn it on,
+  and the run needs the job boards. It also keeps `.git` read-only, so the run's `git pull` and the daily
+  commit fail there: keep `git.commit_daily: false` and update the repo yourself. Use
+  `delivery.method: smtp` or `local-only`, because `agent-email` relies on Claude's Gmail connector.
+  The Codex command is untested here.
+
+### launchd (macOS)
+```bash
+.venv/bin/python scripts/install-launchd.py              # install or reinstall (after changing run_window)
+.venv/bin/python scripts/install-launchd.py --print      # print the plist it would install; changes nothing
+.venv/bin/python scripts/install-launchd.py --uninstall  # stop and remove (do this before changing launchd_label)
+AGENT_CMD="codex exec ..." .venv/bin/python scripts/install-launchd.py   # install with another agent
+launchctl print gui/$(id -u)/<label>       # is it loaded? last exit code (<label> = delivery.launchd_label)
+launchctl kickstart gui/$(id -u)/<label>   # fire once now (still subject to --check)
+```
+The installer writes `~/Library/LaunchAgents/<label>.plist` from `delivery.run_window` (one entry per
+weekday × hour at :05, so 40 entries for Mon–Fri 7–14) and loads it. `<label>` is
+`delivery.launchd_label` (default `local.job-pipeline`). The plist is built for this machine from the
+repo's own path, and is never committed. If `AGENT_CMD` or `RUN_LIMIT_MINUTES` is set when you run the
+installer, it is written into the plist; re-run without them to go back to the defaults.
+
+launchd uses the Mac's clock, and the installer warns if that isn't the window's time zone. If the Mac
+sleeps through firings, launchd runs once on wake; a wake outside the window stops at the check.
+
+### cron (macOS or Linux)
+One line, in the machine's local time. For Mon–Fri 7:05–14:05 (`crontab -e`; create `user/logs/` first):
+```
+5 7-14 * * 1-5 /bin/bash /path/to/job-pipeline/scripts/run-headless.sh >>/path/to/job-pipeline/user/logs/cron.log 2>&1
+```
+For another agent, add an `AGENT_CMD=...` line above it. The runner sets its own `PATH` and `cd`s to the
+repo, so cron's bare environment is enough. Unlike launchd, cron skips firings while the machine sleeps.
+Linux gets no notifications (they use macOS's `osascript`), and is untested here.
+
+### By hand
+```bash
+scripts/run-headless.sh --dry-run    # show status, guard, command and prompt; starts no agent
+scripts/run-headless.sh --no-limit   # run now (if due) with no time limit
+```
+
+## Trigger 2: a Claude Desktop scheduled task
+Claude Desktop can run a prompt on a schedule. Make an **Hourly** task that works in the repo's folder,
+with this prompt:
+
+> In the job-pipeline repo, run `.venv/bin/python src/run_daily.py --check`. If it prints `done`,
+> `outside-window` or `invalid-config`, stop. Otherwise follow `scripts/headless-prompt.md` from its
+> step 2, reading `{{STATUS}}` as what the check printed and `{{EMAIL_TO}}` as what
+> `.venv/bin/python src/deliver.py recipient` prints.
+
+It gets the hourly check, window and marker, but none of the runner's extras: no lock, no time limit, no
+checkout guard, and no "run failed" note when the run can't start.
+
+**Check first that the task can reach your machine's tools and the network.** In this instance
+(2026-11-19), the scheduled task ran in a sandboxed Linux VM: it couldn't use the Mac's `.venv` or reach
+the Greenhouse/Lever/Ashby APIs, PyPI or GitHub, so the run failed, and the run moved to launchd. That
+task is disabled, not deleted.
+
+## Pieces
+| File | Role |
+|---|---|
+| `scripts/run-headless.sh` | Trigger 1's entry point: `--check` -> stop on `done`/`outside-window`; lock; the agent (`AGENT_CMD`) with the prompt, stopped after `RUN_LIMIT_MINUTES` (default 50; `scripts/run-with-limit.sh`) so a hang can't block later checks (`--no-limit` or `RUN_LIMIT_MINUTES=0` turns it off for one manual run); log; macOS notification if the agent fails, times out, or no delivered marker appears |
+| `scripts/agent-command.sh` | Builds the agent's command from `AGENT_CMD` (see "The agent" above) |
+| `scripts/install-launchd.py` | Writes and loads the launchd plist (see "launchd") |
+| `scripts/checkout-guard.sh` | `checkout_guard`, run by `run-headless.sh` after `--check`: the run starts only if this folder is on `main` with no uncommitted code changes (see "Working on the pipeline") |
+| `scripts/headless-prompt.md` | The run prompt (`{{STATUS}}` = `run` or `last-check`, `{{EMAIL_TO}}` = `delivery.email_to`) |
+| `src/validate_config.py` | Run by `--check` before anything else. Problems in `user/criteria.yaml` stop a due run (status `invalid-config`, exit 4); problems in `user/companies.yaml` are only warnings (the run edits that file itself), shown in the digest's run notes. Run it by hand after editing either file |
+| `scripts/headless-not-started-prompt.md` | Used only with `delivery.method: agent-email`, when the last check of the day can't start the run (invalid config or the checkout guard): the agent sends the "run failed" note and nothing else |
+| `src/deliver.py` | Delivery by `delivery.method` (see "Delivery" below): `send` for smtp / local-only, `failed` for the smtp "run failed" note, `method` for the runner |
+| `src/commit_daily.py` | The run's only commit (AGENTS.md step 7), when `git.commit_daily` is true (see "Daily commit") |
+| `scripts/headless-settings.json` | Claude's permission allowlist for unattended runs (`dontAsk`: anything not listed is denied, never prompted). No `git add`/`commit`/`push`: the run commits only through `src/commit_daily.py`. Gmail: `send_message`, plus read-only `search_threads` to check Sent after a send error |
+
+## Needs
+- The machine awake and logged in. Claude Desktop does **not** need to be open for Trigger 1.
+- The agent installed and logged in: `claude` (Claude Code CLI; the runner looks in `~/.local/bin`,
+  `/opt/homebrew/bin` and `/usr/local/bin`), or the one in `AGENT_CMD`. With `delivery.method:
+  agent-email`, Claude must be logged in to the claude.ai account that has the Gmail connector.
+- With `delivery.method: smtp`: a `.env` at the repo root with the SMTP settings (`.env.example`).
+- The repo's `.venv`, built with the Python in `.python-version` and
+  `pip install -r requirements.txt -c constraints.txt`. With `git.commit_daily: true`, git push
+  credentials too. Daily commits are unsigned by design.
+
+## Delivery
+`delivery.method` in `user/criteria.yaml` says how the digest goes out. The recipient is always
+`delivery.email_to` alone, and "done for today" is always the delivered marker.
+
+| Method | Digest | "Run failed" note (last check) |
+|---|---|---|
+| `agent-email` | The agent sends it with Claude's Gmail connector (AGENTS.md step 6) and writes the marker | The agent sends it; if the run can't start, the runner starts the agent only for the note |
+| `smtp` | `src/deliver.py send` sends it with `smtplib` (settings in `.env`) and writes the marker | `src/deliver.py failed`, run by the agent or by the runner itself, at most once a day; needs no agent, so it still goes out if the agent's sign-in has lapsed |
+| `local-only` | Nothing is sent: `src/deliver.py send` writes the marker; read the digest in `user/shortlists/` | None; the macOS notification is all |
+
+A failed `smtp` send writes no marker, so the next hourly check retries. Its error names the exception
+class and SMTP code only, never the password. `python src/validate_config.py` checks the method, and for
+`smtp` that the `.env` keys are present.
+
+A claude.ai Project save (AGENTS.md step 6, only when `delivery.project_doc_name` is set) needs a
+Project tool, which `claude -p` doesn't have. Runs without one skip it and add a run note to the digest.
+The .md stays in `user/shortlists/`, so add it to your Project by hand if you want it there.
+
+## Daily commit
+`git.commit_daily` in `user/criteria.yaml` decides whether the run commits. After delivery, AGENTS.md
+step 7 marks the jobs seen and grows the company pool, then runs `python src/commit_daily.py YYYY-MM-DD`:
+- `true`: commits `user/seen_jobs.csv`, `user/companies.yaml` and the day's shortlist .md, unsigned, as
+  `Daily run YYYY-MM-DD`, and pushes. Only those three files, even if something else is staged. If the
+  push fails, the commit is left for you; the digest has already gone out, so the run isn't retried.
+- `false`, or left out (the template default): no commit. The three files stay changed in your working
+  tree, and the checkout guard ignores them. Commit or back them up yourself if you want history.
+
+The default is off because a daily push to a public fork would publish your resume and seen jobs. Turn it
+on only for a private repo.
+
+## Working on the pipeline
+The scheduler runs whatever this folder has checked out. Don't switch branches or leave edits here. Work
+in a git worktree, a second folder on its own branch that shares this repo:
+```bash
+git worktree add ../job-pipeline-dev -b <branch> origin/main   # then work, commit and push from there
+git worktree remove ../job-pipeline-dev                         # after the PR is merged
+```
+Merge after that day's digest has gone out. The run's own `git pull` picks the change up, but the runner
+and prompt are read before that pull, so pull this folder right after a merge that touches `scripts/`.
+
+The guard (`scripts/checkout-guard.sh`) enforces this. It stops the run, with exit code 3, a `guard:` line
+in `user/logs/runs.log` and a macOS notification, when:
+- this folder is on another branch, or on a detached HEAD;
+- a tracked file has uncommitted changes (staged or not), **except** the files the run writes itself
+  (`RUN_OWNED_PATHS`: `user/companies.yaml`, `user/seen_jobs.csv`, `user/shortlists/`, `user/new/`,
+  `user/logs/`). `run_daily.py` writes `last_match` into `companies.yaml` early, so a run that fails halfway
+  leaves it edited; counting it would block every retry that day. With `git.commit_daily: false` these
+  files stay changed for good. Files you edit by hand (`user/resume.md`, `user/search-profile.md`,
+  `user/criteria.yaml`, `user/company-criteria.md`) **do** count: the run never commits them, so commit
+  your edits. The one exception is the session log, `user/log.md` (`NOTES_PATHS`): no code reads it and
+  it is edited often, so an uncommitted log edit doesn't stop the run.
+
+Untracked files never count. On the last check of the day, a stopped run still sends the "run failed"
+note. Exit codes: 1 = `--check` failed unexpectedly, 2 = no delivered marker, 3 = guard, 4 = invalid
+config (`python src/validate_config.py` lists the problems), 124 = time limit.
+
+## Checking on it
+- One line per firing: `user/logs/runs.log`. Full agent output per run: `user/logs/YYYY-MM-DD-HHMM.log`.
+  launchd errors: `user/logs/launchd.log`.
+- Delivered today? `ls user/new/$(date +%F)-delivered.json`
+- What it sent: your inbox, subject `Job matches YYYY-MM-DD`.
+- What it committed (only with `git.commit_daily: true`): `git log --oneline -3` shows
+  `Daily run YYYY-MM-DD` (unsigned by design).
+- Board failures or blocks: `user/new/YYYY-MM-DD-report.json`, also listed under "Run notes" in the digest.

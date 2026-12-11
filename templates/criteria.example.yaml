@@ -1,0 +1,125 @@
+# EXAMPLE ONLY: a fictional product marketing manager in Austin, TX (Jordan Rivera, templates/resume.example.md).
+# Onboarding (docs/onboarding.md) copies templates/ into user/ and rewrites this file for your own search;
+# it is a starting point, not a config to run unchanged. Check your copy with: python src/validate_config.py
+# Tip: when you tune a setting after a few digests, note the date and the reason inline, so later you know why.
+
+search:
+  # What you're looking for, best fit first. Titles feed scoring only (docs/scoring.md, title_fit);
+  # what gets fetched is set by sources.jobspy.queries and search.ats_title_keywords below.
+  titles:
+    primary:   ["Senior Product Marketing Manager", "Product Marketing Manager", "Product Marketing Lead"]
+    secondary: ["Principal Product Marketing Manager", "Group Product Marketing Manager", "Go-to-Market Lead"]
+    stretch:   ["Director of Product Marketing", "Competitive Intelligence Manager", "Partner Marketing Manager"]
+  # Acceptable places and work modes, in order of preference (scoring's location_mode reads the order).
+  # mode: any of hybrid, onsite, remote. A non-remote entry needs a place; distance_miles sets the sweep's radius.
+  locations:
+    - {name: "Austin, TX", distance_miles: 25, mode: [hybrid, onsite]}
+    - {name: "Remote (US)", mode: [remote]}
+  # Where onsite and hybrid jobs are kept (any work mode). US only: state is a two-letter code or a state name.
+  # A town name in another state or country (Georgetown KY, San Marcos CA) never matches.
+  home_area:
+    state: TX
+    metro_aliases: ["Greater Austin"]      # names postings use for the whole area
+    towns: [Austin, Round Rock, Cedar Park, Pflugerville, Georgetown, Leander, Kyle, Buda, San Marcos]
+  # Drop onsite/hybrid jobs outside home_area (remote US jobs are always kept). false = keep them too.
+  exclude_onsite_outside_home_area: true
+  max_posting_age_days: 45        # older postings are dropped
+  hours_old: 24                   # broad sweep window when there's no earlier digest to count from
+  # A title containing any of these is always dropped (whole words, case-insensitive).
+  exclude_title_terms: ["intern", "internship", "junior", "entry level", "coordinator", "part-time", "temporary"]
+  # Company boards (sources.ats_feeds) return every opening a company has. Keep only titles containing one of
+  # these whole words or phrases (case-insensitive; hyphens count as spaces, so "go to market" also matches
+  # "Go-To-Market"). Broad enough to catch title variants; the scoring rubric sorts out the fit.
+  ats_title_keywords: ["product marketing", "product marketer", "pmm", "go to market", "launch marketing",
+                       "competitive intelligence", "partner marketing", "solutions marketing"]
+  # Broad sweep only: a job whose title has none of ats_title_keywords is still kept when its description
+  # names one of these (exclude_title_terms still apply). For generic titles like "Senior Manager, Launches".
+  # Keep it stricter than ats_title_keywords: words that appear in passing let everything through.
+  description_keywords: ["product marketing", "go to market strategy", "positioning and messaging"]
+  salary_floor_usd: 130000        # a job whose listed range MAX is below this is left off the shortlist
+  salary_target_usd: 160000
+  # Pay missing or unreadable: the job is kept and flagged "pay unknown". Pay is never estimated.
+
+sources:
+  # Broad sweep (L1): job boards searched through python-jobspy (src/fetch_jobspy.py).
+  jobspy:
+    enabled: true
+    # Indeed only. fetch_jobspy.py also supports zip_recruiter, glassdoor and google, but they often block
+    # automated searches: ZipRecruiter answered 403 on every run for weeks, Glassdoor mostly repeated Indeed's
+    # jobs, and Google serves non-browsers an "enable JavaScript" page. If you add one back, the digest shows a
+    # warning at the top on days it returns nothing.
+    sites: ["indeed"]
+    linkedin: false               # LinkedIn stays off unless this is true (and "linkedin" is added to sites)
+    # Searched as text; ats_title_keywords (or description_keywords) and the location rules then filter the
+    # results. Each query runs once per search.locations entry, in order.
+    queries: ["product marketing manager", "senior product marketing manager", "go-to-market manager",
+              "competitive intelligence manager"]
+    results_per_query: 25
+    jitter_seconds: [5, 15]       # pause between searches, all sites
+    max_requests_per_site: 20     # one search = one request against this cap; a 403/429 stops the site for the day
+    time_budget_seconds: 480      # the sweep stops starting new searches after this; keep run_daily under 15 min
+    max_lookback_hours: 96        # normal runs look back to the last digest, capped here
+    # Every week on this day, look back 14 days, so postings that fell between windows still turn up.
+    weekly_lookback: {weekday: "thursday", hours: 336}
+    wide_results_per_query: 100   # weekly or backfill days only, Indeed only: up to 100 jobs per search
+    # One-time catch-up on a single date (for example your first week); delete it afterwards.
+    # backfill: {date: "2027-01-04", hours: 1080}
+    # Sites to fetch full descriptions from (costs extra requests). Indeed includes them already.
+    fetch_description_sites: []
+  # Company boards (L2): the public job APIs of the companies in user/companies.yaml.
+  ats_feeds:
+    enabled: true
+    providers: ["greenhouse", "lever", "ashby"]
+    pause_seconds: 1              # between boards; a 403/429 stops that provider for the day
+
+scoring:                          # weights sum to 100 (docs/scoring.md has the bands)
+  title_fit: 25
+  skills_match: 25                # profile.skills
+  seniority: 15                   # profile.levels
+  location_mode: 15               # search.locations order and search.home_area
+  comp: 10                        # pay unknown = neutral, flagged
+  company_fit: 10                 # profile.company_signal and favored_domains
+  shortlist_min_score: 60
+  shortlist_max: 15
+  shortlist_max_per_company: 3    # extra roles from one company are listed under "Not shortlisted"
+
+# What each job is scored against (docs/scoring.md reads these; titles are in search.titles, pay in search.salary_*).
+profile:
+  field: "product marketing"        # title_fit: other roles in this field = 5, outside it = 0
+  skills:                           # skills_match: how much of the day-to-day work you already do
+    primary:   ["positioning and messaging for B2B software", "product launches and go-to-market plans"]
+    secondary: ["competitive intelligence", "sales enablement", "customer research and win/loss analysis"]
+    adjacent:  ["pricing and packaging", "content marketing", "demand generation"]
+  avoid_work: ["paid media buying", "event planning and logistics"]   # scored 5 in title_fit and skills_match, still listed
+  levels:
+    target:  [Senior, Lead, Principal]   # individual contributor
+    stretch: [Director]
+    above:   [Senior Director, VP]       # too senior for now: flag "above level", kept off the shortlist
+  open_to_management: true          # manager of a primary-family team: title_fit 15, seniority 10
+  company_signal: "sells software to businesses (B2B SaaS) and has a product marketing team"
+  favored_domains: ["fintech", "HR and payroll software", "data and analytics tools"]
+  excluded_employers: ["Pebblestack Software"]   # for example your current employer
+  # Kinds of work you won't take at all: never shortlisted, whatever the score (judged from the description).
+  excluded_role_types: ["quota-carrying sales", "customer support"]
+
+delivery:
+  email_to: "you@example.com"     # the only recipient, whatever the method
+  # How the digest goes out (python src/deliver.py; AGENTS.md step 6):
+  #   agent-email  your agent tool's email connector sends it
+  #   smtp         src/deliver.py sends it with smtplib; server and app password in .env (see .env.example)
+  #   local-only   nothing is sent; the .md, .pdf and .html stay in user/
+  method: local-only
+  launchd_label: "local.job-pipeline"   # macOS launchd job name (scripts/install-launchd.py)
+  # claude.ai Project save of the shortlist .md ({date} = YYYY-MM-DD); leave it out to skip the save.
+  # project_doc_name: "{date}-job-matches.md"
+  # The scheduler fires hourly; `python src/run_daily.py --check` decides whether this hour runs.
+  run_window:
+    timezone: "America/Chicago"   # IANA name; the window below is in this time zone
+    first_hour: 7                 # 7:00 AM check is the first
+    last_hour: 14                 # 2:00 PM check is the last (sends "run failed" if still failing)
+    weekdays_only: true
+
+git:
+  # AGENTS.md step 7: commit and push seen_jobs.csv, companies.yaml and the day's shortlist .md after each
+  # delivered run. Leave false unless your copy is a private repo: a push to a public one publishes your search.
+  commit_daily: false
