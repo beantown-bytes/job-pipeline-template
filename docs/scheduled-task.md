@@ -69,8 +69,22 @@ installer, it is written into the plist; re-run without them to go back to the d
 launchd uses the Mac's clock, and the installer warns if that isn't the window's time zone. If the Mac
 sleeps through firings, launchd runs once on wake; a wake outside the window stops at the check.
 
+### Matching the run window (cron, systemd, Task Scheduler)
+Only the launchd installer reads `delivery.run_window`. With cron, a systemd timer or Task Scheduler you
+type the hours yourself, and nothing warns you when they drift from the window:
+- **Cover the window's last hour, in the window's time zone.** `--check` answers `last-check` only for a
+  firing in `last_hour` in the window's `timezone` (default `America/New_York`), and only that firing
+  sends the "run failed" note. If no firing lands there, a day whose run fails sends nothing.
+- **Use the scheduler's clock.** The examples below fire Mon–Fri 7:05–14:05 in the machine's local time,
+  which matches the default window only on a machine set to New York time. Elsewhere, shift the hours:
+  on a machine in UTC, for example, the default window is 12:05–19:05 in winter and 11:05–18:05 in summer,
+  so cover 11:05–19:05.
+- **Edit the schedule whenever you change `run_window`.** Extra firings are harmless (outside the window
+  they stop at the check), so err on the side of a wider schedule.
+
 ### cron (macOS or Linux)
-One line, in the machine's local time. For Mon–Fri 7:05–14:05 (`crontab -e`; create `user/logs/` first):
+One line, in the machine's local time (match the hours to your window: "Matching the run window" above).
+For Mon–Fri 7:05–14:05 (`crontab -e`; create `user/logs/` first):
 ```
 5 7-14 * * 1-5 /bin/bash /path/to/job-pipeline/scripts/run-headless.sh >>/path/to/job-pipeline/user/logs/cron.log 2>&1
 ```
@@ -82,7 +96,8 @@ on a Linux laptop, use the systemd timer below. Linux gets no notifications (the
 ### systemd timer (Linux)
 Unlike cron, a systemd timer with `Persistent=true` runs a missed firing once when the machine wakes, as
 launchd does; a catch-up outside the window stops at the check. Put two files in
-`~/.config/systemd/user/`, for Mon–Fri 7:05–14:05 in the machine's local time.
+`~/.config/systemd/user/`, for Mon–Fri 7:05–14:05 in the machine's local time (match the hours to your
+window: "Matching the run window" above).
 
 `job-pipeline.service`:
 ```ini
@@ -126,8 +141,9 @@ Native Windows isn't supported: the runner is a bash script, and the run prompt 
 2. Clone your copy into the Linux file system (`~/job-pipeline`), not under `/mnt/c`, and follow the
    README's Quick start from step 2, in WSL.
 3. Schedule it from Windows, in PowerShell. This registers one weekly trigger per hour, Mon–Fri
-   7:05–14:05 in Windows' local time, as the launchd installer does. Replace `Ubuntu` with your
-   distribution's name from `wsl -l -v`, and `you` with your WSL user name:
+   7:05–14:05 in Windows' local time, as the launchd installer does. `7..14` are the hours: match them to
+   your window ("Matching the run window" above). Replace `Ubuntu` with your distribution's name from
+   `wsl -l -v`, and `you` with your WSL user name:
    ```powershell
    $days     = 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'
    $triggers = 7..14 | ForEach-Object {

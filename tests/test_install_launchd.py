@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import pathlib
 import plistlib
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("install_launchd", ROOT / "scripts/install-launchd.py")
@@ -83,6 +85,23 @@ class LabelTest(unittest.TestCase):
     def test_blank_runner_settings_are_left_out(self) -> None:
         data = install_launchd.build_plist({}, root=pathlib.Path("/repo"), environ={"AGENT_CMD": "  "})
         self.assertNotIn("EnvironmentVariables", data)
+
+
+class PlatformTest(unittest.TestCase):
+    def test_stops_off_macos_before_reading_config_or_writing(self) -> None:
+        # Off macOS it used to write the plist into ~/Library/LaunchAgents, then crash on the missing launchctl.
+        def must_not_run(*_args, **_kwargs):
+            raise AssertionError("got past the platform check")
+
+        for argv in ([], ["--print"], ["--uninstall"]):
+            with (self.subTest(argv=argv),
+                  mock.patch.object(install_launchd.sys, "platform", "linux"),
+                  mock.patch.object(install_launchd.fetch_ats, "load_criteria", must_not_run),
+                  mock.patch.object(install_launchd, "launchctl", must_not_run),
+                  mock.patch("sys.stderr", new_callable=io.StringIO) as err):
+                self.assertEqual(install_launchd.main(argv), 2)
+                self.assertIn("macOS only", err.getvalue())
+                self.assertIn("docs/scheduled-task.md", err.getvalue())
 
 
 if __name__ == "__main__":

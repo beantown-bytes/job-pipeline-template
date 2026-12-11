@@ -4,6 +4,9 @@ The schedule comes from `delivery.run_window` in user/criteria.yaml: one calenda
 (weekday, hour) at :05, because launchd can't express ranges. Re-run after changing the window.
 `run_daily.py --check` stays the authority on whether a firing actually runs.
 
+macOS only: anywhere else it stops before writing anything, and points to docs/scheduled-task.md (cron,
+a systemd timer or Task Scheduler).
+
 The job's label comes from `delivery.launchd_label` (default `local.job-pipeline`). The plist is built
 for this machine from the repo's own path and is never committed. To change the label, run
 --uninstall first: it removes the agent under the label currently in the config.
@@ -109,6 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--print", action="store_true", help="print the plist to stdout; don't install")
     ap.add_argument("--uninstall", action="store_true", help="unload the agent and remove its plist")
     args = ap.parse_args(argv)
+    if sys.platform != "darwin":   # before anything is written: elsewhere there is no launchctl to load it
+        print(f"error: launchd is macOS only (this is {sys.platform}). On Linux or Windows (WSL2), schedule "
+              "scripts/run-headless.sh with cron, a systemd timer or Task Scheduler: see docs/scheduled-task.md",
+              file=sys.stderr)
+        return 2
     domain = f"gui/{os.getuid()}"
 
     criteria = fetch_ats.load_criteria()
