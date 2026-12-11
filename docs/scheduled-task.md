@@ -21,7 +21,10 @@ None of this depends on the scheduler or the agent:
   shortlist .md is written before delivery, so a failed send leaves no marker and the next hourly
   check retries. The last check of the day sends a "run failed" note instead (by `delivery.method`).
 
-## Trigger 1: launchd or cron + `scripts/run-headless.sh` (recommended)
+## Trigger 1: a scheduler + `scripts/run-headless.sh` (recommended)
+The scheduler is launchd (macOS), cron (macOS or Linux), a systemd timer (Linux) or Task Scheduler
+(Windows, with the pipeline in WSL2). Each has a section below.
+
 The scheduler fires `scripts/run-headless.sh` hourly. The script runs `--check` in the shell, so `done`
 and `outside-window` firings never start an agent. When a run is due, it starts the headless agent with
 the prompt and adds what a bare scheduled task doesn't have:
@@ -66,14 +69,101 @@ installer, it is written into the plist; re-run without them to go back to the d
 launchd uses the Mac's clock, and the installer warns if that isn't the window's time zone. If the Mac
 sleeps through firings, launchd runs once on wake; a wake outside the window stops at the check.
 
+### Matching the run window (cron, systemd, Task Scheduler)
+Only the launchd installer reads `delivery.run_window`. With cron, a systemd timer or Task Scheduler you
+type the hours yourself, and nothing warns you when they drift from the window:
+- **Cover the window's last hour, in the window's time zone.** `--check` answers `last-check` only for a
+  firing in `last_hour` in the window's `timezone` (default `America/New_York`), and only that firing
+  sends the "run failed" note. If no firing lands there, a day whose run fails sends nothing.
+- **Use the scheduler's clock.** The examples below fire Mon–Fri 7:05–14:05 in the machine's local time,
+  which matches the default window only on a machine set to New York time. Elsewhere, shift the hours:
+  on a machine in UTC, for example, the default window is 12:05–19:05 in winter and 11:05–18:05 in summer,
+  so cover 11:05–19:05.
+- **Edit the schedule whenever you change `run_window`.** Extra firings are harmless (outside the window
+  they stop at the check), so err on the side of a wider schedule.
+
 ### cron (macOS or Linux)
-One line, in the machine's local time. For Mon–Fri 7:05–14:05 (`crontab -e`; create `user/logs/` first):
+One line, in the machine's local time (match the hours to your window: "Matching the run window" above).
+For Mon–Fri 7:05–14:05 (`crontab -e`; create `user/logs/` first):
 ```
 5 7-14 * * 1-5 /bin/bash /path/to/job-pipeline/scripts/run-headless.sh >>/path/to/job-pipeline/user/logs/cron.log 2>&1
 ```
 For another agent, add an `AGENT_CMD=...` line above it. The runner sets its own `PATH` and `cd`s to the
-repo, so cron's bare environment is enough. Unlike launchd, cron skips firings while the machine sleeps.
-Linux gets no notifications (they use macOS's `osascript`), and is untested here.
+repo, so cron's bare environment is enough. Unlike launchd, cron skips firings while the machine sleeps:
+on a Linux laptop, use the systemd timer below. Linux gets no notifications (they use macOS's
+`osascript`), so check `user/logs/runs.log`. Untested here.
+
+### systemd timer (Linux)
+Unlike cron, a systemd timer with `Persistent=true` runs a missed firing once when the machine wakes, as
+launchd does; a catch-up outside the window stops at the check. Put two files in
+`~/.config/systemd/user/`, for Mon–Fri 7:05–14:05 in the machine's local time (match the hours to your
+window: "Matching the run window" above).
+
+`job-pipeline.service`:
+```ini
+[Unit]
+Description=job-pipeline hourly check
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /path/to/job-pipeline/scripts/run-headless.sh
+```
+`job-pipeline.timer`:
+```ini
+[Unit]
+Description=job-pipeline hourly check, in the run window
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 07..14:05:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+Then:
+```bash
+systemd-analyze calendar 'Mon..Fri *-*-* 07..14:05:00'   # check the schedule; prints the next firing
+systemctl --user daemon-reload
+systemctl --user enable --now job-pipeline.timer
+systemctl --user list-timers job-pipeline.timer          # last and next firing
+journalctl --user -u job-pipeline                        # what the runner printed
+loginctl enable-linger "$USER"   # only on a machine nobody logs in to, such as a server
+```
+For another agent, add `Environment="AGENT_CMD=..."` under `[Service]`. A user timer runs only while you
+have a login session, unless lingering is on (the last command). Untested here.
+
+### Windows (WSL2 + Task Scheduler)
+The pipeline runs inside WSL2, Windows' built-in Linux, exactly as on Linux; Task Scheduler fires it.
+Native Windows isn't supported: the runner is a bash script, and the run prompt and Claude's allowlist
+(`scripts/headless-settings.json`) name `.venv/bin/python`, which a Windows venv doesn't have.
+1. In your WSL distribution (Ubuntu below), install git, the Python in `.python-version` and the agent,
+   and log the agent in there. A Claude Code installed on the Windows side isn't used.
+2. Clone your copy into the Linux file system (`~/job-pipeline`), not under `/mnt/c`, and follow the
+   README's Quick start from step 2, in WSL.
+3. Schedule it from Windows, in PowerShell. This registers one weekly trigger per hour, Mon–Fri
+   7:05–14:05 in Windows' local time, as the launchd installer does. `7..14` are the hours: match them to
+   your window ("Matching the run window" above). Replace `Ubuntu` with your distribution's name from
+   `wsl -l -v`, and `you` with your WSL user name:
+   ```powershell
+   $days     = 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'
+   $triggers = 7..14 | ForEach-Object {
+     New-ScheduledTaskTrigger -Weekly -DaysOfWeek $days -At ([datetime]::Today.AddHours($_).AddMinutes(5))
+   }
+   $action    = New-ScheduledTaskAction -Execute 'wsl.exe' `
+                  -Argument '-d Ubuntu -- /bin/bash /home/you/job-pipeline/scripts/run-headless.sh'
+   $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
+   $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable
+   Register-ScheduledTask -TaskName 'job-pipeline' -Action $action -Trigger $triggers `
+     -Principal $principal -Settings $settings
+   ```
+   `-LogonType Interactive` runs it only while you're logged in to Windows, as "Needs" below asks.
+   `-StartWhenAvailable` runs a firing missed while the PC slept once it's available again, as launchd
+   does. (`schtasks` can't express this schedule: its repeat options, `/du` and `/et`, are documented
+   only for minute and hourly schedules.)
+
+Use Task Scheduler rather than cron inside WSL: WSL stops when idle, and cron there fires only while it's
+running. Each firing starts WSL for the check and the run. Logs are in WSL, under `user/logs/`. Untested
+here.
 
 ### By hand
 ```bash

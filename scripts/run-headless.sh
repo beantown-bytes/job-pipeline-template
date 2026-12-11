@@ -1,5 +1,6 @@
 #!/bin/bash
-# Hourly entry point for the daily run (fired by launchd or cron; see docs/scheduled-task.md).
+# Hourly entry point for the daily run (fired by launchd, cron, systemd or Task Scheduler; see
+# docs/scheduled-task.md).
 #
 #   scripts/run-headless.sh             # check the window, then run the agent headless if due
 #   scripts/run-headless.sh --dry-run   # print status, prompt and command; do not start the agent

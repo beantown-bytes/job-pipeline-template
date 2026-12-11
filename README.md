@@ -27,7 +27,8 @@ It works for any kind of role, not only software. It is **US only** for now: loc
 assume the US ([`docs/decisions/template.md`](docs/decisions/template.md)).
 
 ## Requirements
-- macOS, or Linux (with cron; untested)
+- macOS, Linux (untested), or Windows with the pipeline inside WSL2 (untested). Native Windows isn't
+  supported
 - Python 3.11 or later (`.python-version` names the version it's tested on)
 - git, and a GitHub account for your private copy
 - An agent tool that reads [`AGENTS.md`](AGENTS.md) and can run without a person at the keyboard, such as
@@ -106,6 +107,8 @@ Pick one trigger:
 - **launchd** (macOS, recommended): `.venv/bin/python scripts/install-launchd.py` installs it from your run
   window.
 - **cron** (macOS or Linux): one line that runs `scripts/run-headless.sh`.
+- **A systemd timer** (Linux): like cron, but it catches up on a firing missed while the machine slept.
+- **Task Scheduler** (Windows): runs `scripts/run-headless.sh` inside WSL2, where the pipeline lives.
 - **A Claude Desktop scheduled task**: check first that it can reach your computer's files and the network.
 
 The agent command is `claude -p` unless you set `AGENT_CMD` (for example, to a `codex exec` command).

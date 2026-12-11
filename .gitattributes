@@ -1,0 +1,3 @@
+# Shell scripts keep LF line endings on every checkout. Git for Windows converts text files to CRLF by
+# default, and bash then fails on the CR at the end of each line ($'\r': command not found).
+*.sh text eol=lf

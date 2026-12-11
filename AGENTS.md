@@ -27,9 +27,9 @@ No `user/criteria.yaml` yet, or the user asks to set up a search: follow `docs/o
 repo isn't public before writing any personal file, and it sends nothing.
 
 ## Daily run (scheduled)
-Runs unattended, hourly in the run window: a scheduler (launchd or cron) -> `scripts/run-headless.sh` ->
-a headless agent (`$AGENT_CMD`, default `claude -p`) with `scripts/headless-prompt.md`, or a Claude
-Desktop scheduled task (setup for both: `docs/scheduled-task.md`).
+Runs unattended, hourly in the run window: a scheduler (launchd, cron, systemd or Task Scheduler) ->
+`scripts/run-headless.sh` -> a headless agent (`$AGENT_CMD`, default `claude -p`) with
+`scripts/headless-prompt.md`, or a Claude Desktop scheduled task (setup for both: `docs/scheduled-task.md`).
 1. `python src/run_daily.py --check`: `done` (today's `user/new/YYYY-MM-DD-delivered.json` exists)
    or `outside-window` (weekend, or outside `delivery.run_window`) -> stop.
    `run` or `last-check` -> continue. `invalid-config` (with the problems on the following lines) -> stop:
