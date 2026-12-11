@@ -2,7 +2,7 @@
 #
 #   checkout_guard     # prints why the checkout isn't safe to run and returns 1; silent, returns 0 if safe
 #
-# The scheduler (launchd or cron) runs the daily job in whatever this folder has checked out. Work on the pipeline happens in a
+# The scheduler (launchd, cron, systemd or Task Scheduler) runs the daily job in whatever this folder has checked out. Work on the pipeline happens in a
 # git worktree (docs/scheduled-task.md), so this folder should always be on `main` with no uncommitted
 # code changes. The guard stops the run when it isn't, instead of shipping a half-made branch or edit.
 

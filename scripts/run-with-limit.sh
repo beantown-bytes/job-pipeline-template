@@ -1,4 +1,5 @@
-# Sourced by run-headless.sh (and tests/test_run_headless.py). macOS has no `timeout` command.
+# Sourced by run-headless.sh (and tests/test_run_headless.py). macOS has no `timeout` command, so this
+# works the same on macOS and Linux.
 #
 #   run_with_limit SECONDS command [args...]
 #
@@ -26,7 +27,8 @@ _kill_tree() {     # signal $2 to process $1 and all of its descendants
 run_with_limit() {
   local limit="$1"; shift
   local flag rc pid watcher
-  flag="$(mktemp -t run-with-limit)" || return 1
+  # A full template with X's: Linux's mktemp (GNU) rejects macOS's `mktemp -t name` form.
+  flag="$(mktemp "${TMPDIR:-/tmp}/run-with-limit.XXXXXX")" || return 1
   rm -f "$flag"                      # created by the watcher only when it fires
   "$@" &
   pid=$!

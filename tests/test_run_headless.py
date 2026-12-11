@@ -18,8 +18,17 @@ CLAUDE_OPTS = ["--settings", "scripts/headless-settings.json", "--permission-mod
                "--permission-prompts", "none", "--output-format", "text"]
 
 
-def run(limit: int, command: str) -> tuple[int, float, str]:
-    script = f'source "{LIB}"; run_with_limit {limit} {command}; echo "rc=$?"'
+# Linux's mktemp (GNU coreutils) needs 3+ consecutive X's in the template's last part; macOS's (BSD) also
+# takes `mktemp -t name`. This stand-in enforces the GNU rule, so a test run on a Mac catches BSD-only use.
+GNU_MKTEMP = r'''mktemp() {
+  local t="${@: -1}"
+  [[ "${t##*/}" == *XXX* ]] || { echo "mktemp: too few X's in template '$t'" >&2; return 1; }
+  command mktemp "$@"
+}'''
+
+
+def run(limit: int, command: str, prelude: str = "") -> tuple[int, float, str]:
+    script = f'{prelude}\nsource "{LIB}"; run_with_limit {limit} {command}; echo "rc=$?"'
     start = time.monotonic()
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60).stdout
     rc = int(out.strip().splitlines()[-1].removeprefix("rc="))
@@ -32,6 +41,12 @@ class RunWithLimit(unittest.TestCase):
         self.assertEqual(rc, 3)
         self.assertIn("hi", out)
         self.assertLess(took, 3)                 # doesn't wait for the limit
+
+    def test_works_with_linux_mktemp(self):
+        # A BSD-only mktemp call fails on Linux before the command starts, so every scheduled run would exit 1.
+        rc, _, out = run(5, "bash -c 'echo hi; exit 3'", prelude=GNU_MKTEMP)
+        self.assertEqual(rc, 3, out)
+        self.assertIn("hi", out)
 
     def test_hung_command_is_stopped_with_124(self):
         rc, took, _ = run(1, "sleep 30")
