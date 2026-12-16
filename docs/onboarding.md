@@ -19,12 +19,24 @@ The user's files go in the user directory: `user/`, or `$JOB_PIPELINE_HOME` when
 - LinkedIn stays off (`sources.jobspy.linkedin: false`).
 - Show the user each file you write, and change it when they ask.
 
-## 1. Python
-If `.venv/` is missing:
+## 1. Tools and Python
+Check the tools first:
 ```bash
-python3 -m venv .venv                                      # Python 3.11+; .python-version names the tested one
+git --version
+python3.15 --version                                       # if it's missing: python3 --version
+```
+git must be there, and one of the two must print Python 3.12 or later: the numpy pinned in `constraints.txt`
+won't install on anything older, and a Mac's built-in `python3` is 3.9. If git or a new enough Python is
+missing, stop and walk the user through `docs/install.md`.
+
+If `.venv/` is missing, build it with that Python:
+```bash
+python3.15 -m venv .venv                                   # or the python3 above, if it's 3.12+
 .venv/bin/pip install -r requirements.txt -c constraints.txt
 ```
+If `.venv/` is already there, `.venv/bin/python --version` must be 3.12 or later. If it isn't, tell the user
+and, if they agree, delete `.venv/` and build it again as above.
+
 Run every command below with `.venv/bin/python`, or after `source .venv/bin/activate`.
 
 ## 2. Check where this copy lives
