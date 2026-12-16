@@ -136,8 +136,9 @@ have a login session, unless lingering is on (the last command). Untested here.
 The pipeline runs inside WSL2, Windows' built-in Linux, exactly as on Linux; Task Scheduler fires it.
 Native Windows isn't supported: the runner is a bash script, and the run prompt and Claude's allowlist
 (`scripts/headless-settings.json`) name `.venv/bin/python`, which a Windows venv doesn't have.
-1. In your WSL distribution (Ubuntu below), install git, the Python in `.python-version` and the agent,
-   and log the agent in there. A Claude Code installed on the Windows side isn't used.
+1. In your WSL distribution (Ubuntu below), install git, the Python in `.python-version` and your agent
+   CLI, and sign the agent in there ([`install.md`](install.md#linux-and-windows-wsl2)). An agent CLI
+   installed on the Windows side isn't used.
 2. Clone your copy into the Linux file system (`~/job-pipeline`), not under `/mnt/c`, and follow the
    README's Quick start from step 2, in WSL.
 3. Schedule it from Windows, in PowerShell. This registers one weekly trigger per hour, Mon–Fri
@@ -204,8 +205,10 @@ task is disabled, not deleted.
 
 ## Needs
 - The machine awake and logged in. Claude Desktop does **not** need to be open for Trigger 1.
-- The agent installed and logged in: `claude` (Claude Code CLI; the runner looks in `~/.local/bin`,
-  `/opt/homebrew/bin` and `/usr/local/bin`), or the one in `AGENT_CMD`. With `delivery.method:
+- Your agent CLI installed and signed in: the one in `AGENT_CMD`, or `claude` when that isn't set. The
+  runner looks for it only in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and the system
+  folders; if yours is elsewhere, put its full path in `AGENT_CMD`
+  ([Can the scheduler find it?](install.md#can-the-scheduler-find-it)). With `delivery.method:
   agent-email`, Claude must be logged in to the claude.ai account that has the Gmail connector.
 - With `delivery.method: smtp`: a `.env` at the repo root with the SMTP settings (`.env.example`).
 - The repo's `.venv`, built with the Python in `.python-version` and

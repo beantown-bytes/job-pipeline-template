@@ -29,20 +29,29 @@ assume the US ([`docs/decisions/template.md`](docs/decisions/template.md)).
 ## Requirements
 - macOS, Linux (untested), or Windows with the pipeline inside WSL2 (untested). Native Windows isn't
   supported
-- Python 3.11 or later (`.python-version` names the version it's tested on)
-- git, and a GitHub account for your private copy
-- An agent tool that reads [`AGENTS.md`](AGENTS.md) and can run without a person at the keyboard, such as
-  Claude Code (`claude -p`, tested) or Codex (`codex exec`, untested). It sets you up and scores every run, so
-  each weekday run uses your agent's plan or credits.
+- Python 3.12 or later (3.15 recommended: `.python-version` names the version it's tested on). A Mac's
+  built-in `python3` is too old
+- git, and a GitHub account for your private copy. The GitHub CLI (`gh`) is the easiest way to give git your
+  GitHub sign-in, which cloning a private repo needs
+- An LLM agent CLI of your choice that can run without a person at the keyboard, follow
+  [`AGENTS.md`](AGENTS.md), and run commands and edit files in this folder. Install it the way its own site
+  says; the scheduled runner starts it through `AGENT_CMD`. It sets you up and scores every run, so each
+  weekday run uses your agent's plan or credits.
+- Node.js and npm only if your agent CLI installs with npm. The pipeline itself doesn't use them
+
+Step-by-step installs for each system, and checks that everything works: [`docs/install.md`](docs/install.md).
 
 ## Quick start
+Install the tools in [Requirements](#requirements) first: [`docs/install.md`](docs/install.md) walks
+through each one.
 1. **Make your private copy.** Open https://github.com/beantown-bytes/job-pipeline-template, choose
    **Use this template** → **Create a new repository**, and set the visibility to **Private**.
-2. **Clone it and install** (replace `YOUR-ACCOUNT/YOUR-REPO` with your copy's name):
+2. **Clone it and install** (replace `YOUR-ACCOUNT/YOUR-REPO` with your copy's name). Git needs your
+   GitHub sign-in to clone a private repo ([`docs/install.md`](docs/install.md#sign-git-in-to-github)):
    ```bash
    git clone https://github.com/YOUR-ACCOUNT/YOUR-REPO.git
    cd YOUR-REPO
-   python3 -m venv .venv
+   python3.15 -m venv .venv      # or another Python 3.12+; not a Mac's built-in python3, which is too old
    .venv/bin/pip install -r requirements.txt -c constraints.txt
    ```
 3. **Onboard.** Open your agent in this folder (for example, run `claude`) and say *"Set up my job search."*
@@ -127,8 +136,9 @@ unless your copy is private. All the details are in [`docs/scheduled-task.md`](d
 ## How it's built
 - [`AGENTS.md`](AGENTS.md): the rules every agent follows, and the daily run step by step. `CLAUDE.md`
   imports it.
-- [`docs/`](docs/): the [scoring rubric](docs/scoring.md), [scheduling and delivery](docs/scheduled-task.md),
-  [onboarding](docs/onboarding.md) and the [template's ground rules](docs/decisions/template.md).
+- [`docs/`](docs/): [installing the tools](docs/install.md), the [scoring rubric](docs/scoring.md),
+  [scheduling and delivery](docs/scheduled-task.md), [onboarding](docs/onboarding.md) and the
+  [template's ground rules](docs/decisions/template.md).
 - `src/`: fetching, filtering, deduping, validation, the shortlist and PDF, and delivery.
 - `scripts/`: the scheduled runner and the launchd installer.
 - `templates/`: example files for a fictional user. `tests/`: unit tests, which need no network.

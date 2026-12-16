@@ -71,5 +71,5 @@ with the step and error); `smtp`: `python src/deliver.py failed YYYY-MM-DD --rea
 `local-only`: no note. That is the only other send.
 
 ## Code conventions
-- Python 3.11+ (pandas 3 needs it; the daily run uses 3.15.2, see `.python-version`), stdlib + requirements.txt only. Small functions, type hints, no hidden network calls.
+- Python 3.12+ (the numpy pin in `constraints.txt` needs it; the daily run uses 3.15.2, see `.python-version`), stdlib + requirements.txt only. Small functions, type hints, no hidden network calls.
 - Every fetcher returns a list of dicts in the shared schema defined in `src/schema.py`.
