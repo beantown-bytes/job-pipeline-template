@@ -75,12 +75,12 @@ class LabelTest(unittest.TestCase):
         self.assertNotIn("EnvironmentVariables", data)
 
     def test_runner_settings_go_into_the_plist(self) -> None:
-        environ = {"AGENT_CMD": "codex exec --sandbox workspace-write", "RUN_LIMIT_MINUTES": "30",
-                   "HOME": "/tmp/home", "SMTP_PASSWORD": "never"}
+        runner = {"AGENT_CMD": "codex exec --sandbox workspace-write", "RUN_LIMIT_MINUTES": "30",
+                  "LOG_KEEP_DAYS": "14", "SKIP_IF_LID_CLOSED": "0"}
+        environ = {**runner, "HOME": "/tmp/home", "SMTP_PASSWORD": "never"}
         data = plistlib.loads(plistlib.dumps(install_launchd.build_plist({}, root=pathlib.Path("/repo"),
                                                                          environ=environ)))
-        self.assertEqual(data["EnvironmentVariables"],
-                         {"AGENT_CMD": "codex exec --sandbox workspace-write", "RUN_LIMIT_MINUTES": "30"})
+        self.assertEqual(data["EnvironmentVariables"], runner)
 
     def test_blank_runner_settings_are_left_out(self) -> None:
         data = install_launchd.build_plist({}, root=pathlib.Path("/repo"), environ={"AGENT_CMD": "  "})

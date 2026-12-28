@@ -13,6 +13,8 @@
 # uncommitted code changes, the run doesn't start (exit 3). Either way, on the last check it sends the
 # "run failed" note by `delivery.method` (src/deliver.py): smtp from the shell, agent-email by starting
 # the agent only for that, local-only not at all.
+# A due run is also skipped while a Mac's lid is closed (scripts/lid-guard.sh; SKIP_IF_LID_CLOSED=0 turns
+# that off), and each firing first drops logs older than LOG_KEEP_DAYS days (src/prune_logs.py).
 set -uo pipefail
 
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -22,6 +24,10 @@ cd "$ROOT" || exit 1
 # Stops a hung run so the next hourly check can retry. Any limit under the hour between checks works;
 # 50 min leaves room for a big day (e.g. a backfill with dozens of jobs to score). 0 = no limit.
 RUN_LIMIT_MINUTES="${RUN_LIMIT_MINUTES:-50}"
+# Days of logs kept in user/logs/ (src/prune_logs.py, on each firing). 0 = keep everything.
+LOG_KEEP_DAYS="${LOG_KEEP_DAYS:-7}"
+# 1 = skip a due run while the Mac's lid is closed (it sleeps); 0 = run anyway, e.g. on an external display.
+SKIP_IF_LID_CLOSED="${SKIP_IF_LID_CLOSED:-1}"
 DRY_RUN=0
 for arg in "$@"; do
   case "$arg" in
@@ -32,6 +38,14 @@ for arg in "$@"; do
 done
 if ! [[ "$RUN_LIMIT_MINUTES" =~ ^[0-9]+$ ]]; then
   echo "RUN_LIMIT_MINUTES must be a whole number of minutes (0 = no limit), got: $RUN_LIMIT_MINUTES" >&2
+  exit 64
+fi
+if ! [[ "$LOG_KEEP_DAYS" =~ ^[0-9]+$ ]]; then
+  echo "LOG_KEEP_DAYS must be a whole number of days (0 = keep everything), got: $LOG_KEEP_DAYS" >&2
+  exit 64
+fi
+if ! [[ "$SKIP_IF_LID_CLOSED" =~ ^[01]$ ]]; then
+  echo "SKIP_IF_LID_CLOSED must be 1 (skip while the lid is closed) or 0 (run anyway), got: $SKIP_IF_LID_CLOSED" >&2
   exit 64
 fi
 LIMIT_TEXT="$([[ "$RUN_LIMIT_MINUTES" == 0 ]] && echo "none" || echo "${RUN_LIMIT_MINUTES} min")"
@@ -46,6 +60,13 @@ mkdir -p "$LOGS"
 STAMP="$(date +%F-%H%M)"
 LOG="$LOGS/$STAMP.log"
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOGS/runs.log"; }
+
+# Keep LOG_KEEP_DAYS days of logs. A dry run only reports what would go (below).
+if (( ! DRY_RUN )); then
+  PRUNED="$(.venv/bin/python src/prune_logs.py --days "$LOG_KEEP_DAYS" --summary 2>&1)" \
+    || PRUNED="log pruning failed (src/prune_logs.py): $(printf '%s' "$PRUNED" | tail -n 1)"
+  [[ -n "$PRUNED" ]] && log "$PRUNED"
+fi
 
 CHECK="$(.venv/bin/python src/run_daily.py --check 2>&1)"
 STATUS="${CHECK%%$'\n'*}"                                   # first line: the status
@@ -74,6 +95,10 @@ if [[ -n "$GUARD" && -z "$NOT_STARTED" ]]; then
   NOT_STARTED_RC=3
 fi
 
+# A closed lid: the Mac is asleep but for a few seconds, so a run started now would freeze.
+source scripts/lid-guard.sh
+LID=""; (( SKIP_IF_LID_CLOSED )) && LID="$(lid_guard)"
+
 # How the digest goes out (delivery.method). It decides who sends the "run failed" note. If it can't be
 # read (e.g. invalid config), fall back to agent-email, the original behavior.
 METHOD="$(.venv/bin/python src/deliver.py method 2>/dev/null)" || METHOD="agent-email"
@@ -90,6 +115,11 @@ case "$METHOD" in
   *)          NOTE_PLAN="$([[ -n "$EMAIL_TO" ]] && echo "would send the run-failed note" \
                            || echo "no valid delivery.email_to: no run-failed note")" ;;
 esac
+# With the lid closed only the shell can act, so only smtp still sends the note.
+case "$METHOD" in
+  smtp|local-only) LID_NOTE_PLAN="$NOTE_PLAN" ;;
+  *)               LID_NOTE_PLAN="no run-failed note (the agent can't send it while the Mac sleeps)" ;;
+esac
 
 PROMPT="$(cat scripts/headless-prompt.md)"
 PROMPT="${PROMPT//\{\{STATUS\}\}/$STATUS}"
@@ -102,6 +132,13 @@ if (( DRY_RUN )); then
   echo "status: $STATUS"
   [[ -n "$DETAILS" ]] && printf '%s\n' "$DETAILS" | sed 's/^/        /'
   echo "guard:  ${GUARD:-ok}"
+  if (( SKIP_IF_LID_CLOSED )); then echo "lid:    ${LID:-ok}"; else echo "lid:    not checked (SKIP_IF_LID_CLOSED=0)"; fi
+  if (( LOG_KEEP_DAYS )); then echo "logs:   keep $LOG_KEEP_DAYS days"; else echo "logs:   keep everything (LOG_KEEP_DAYS=0)"; fi
+  .venv/bin/python src/prune_logs.py --days "$LOG_KEEP_DAYS" --dry-run | sed 's/^/        /'
+  if [[ -n "$LID" ]]; then
+    echo "would skip: $LID$( ((IS_LAST)) && echo "; last check: $LID_NOTE_PLAN")"
+    exit 0
+  fi
   if [[ -n "$NOT_STARTED" ]]; then
     echo "would not start (exit $NOT_STARTED_RC)$( ((IS_LAST)) && echo "; last check: $NOTE_PLAN")"
     exit 0
@@ -161,6 +198,21 @@ send_failed_note() {   # send_failed_note reason
       log "agent (run-failed note) exited $?" ;;
   esac
 }
+
+# Lid closed: skip, and let the next hourly check retry. No macOS notification (no one would see it). On the
+# last check, smtp still sends the note from the shell; an agent can't, as the Mac goes back to sleep.
+if [[ -n "$LID" ]]; then
+  if (( ! IS_LAST )); then
+    log "check=$STATUS; $LID; skipping (next check retries)"
+  else
+    log "check=$STATUS; $LID; skipping (the last check of the day: no digest today)"
+    case "$METHOD" in
+      smtp|local-only) send_failed_note "the Mac's lid was closed at the last check of the day, so the run didn't start" ;;
+      *)               log "last check: $LID_NOTE_PLAN" ;;
+    esac
+  fi
+  exit 0
+fi
 
 # A due run that mustn't start (checkout guard or invalid config): log, notify, and on the last check
 # of the day send the "run failed" note.

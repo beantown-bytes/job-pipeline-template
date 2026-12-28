@@ -1,5 +1,6 @@
 """Tests for the headless run's shell helpers: scripts/run-with-limit.sh (time limit, real processes, ~3 s),
-scripts/checkout-guard.sh (the scheduled-checkout guard, in a temporary git repo) and
+scripts/checkout-guard.sh (the scheduled-checkout guard, in a temporary git repo),
+scripts/lid-guard.sh (skip while a Mac's lid is closed, with a stand-in ioreg) and
 scripts/agent-command.sh (the agent's command line from AGENT_CMD)."""
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIB = ROOT / "scripts/run-with-limit.sh"
 GUARD = ROOT / "scripts/checkout-guard.sh"
 AGENT = ROOT / "scripts/agent-command.sh"
+LID = ROOT / "scripts/lid-guard.sh"
 CLAUDE_OPTS = ["--settings", "scripts/headless-settings.json", "--permission-mode", "dontAsk",
                "--permission-prompts", "none", "--output-format", "text"]
 
@@ -155,6 +157,50 @@ class CheckoutGuard(unittest.TestCase):
                                  capture_output=True, text=True, timeout=30)
         self.assertEqual(out.returncode, 1)
         self.assertTrue(out.stdout.startswith(("wrong branch:", "git status failed:")), out.stdout)
+
+
+class LidGuard(unittest.TestCase):
+    """lid_guard with a stand-in for `ioreg -r -k AppleClamshellState -d 1` (IOREG)."""
+    CLOSED = '+-o IOPMrootDomain  <class IOPMrootDomain>\n    "AppleClamshellCausesSleep" = Yes\n' \
+             '    "AppleClamshellState" = Yes\n'
+    OPEN = CLOSED.replace('"AppleClamshellState" = Yes', '"AppleClamshellState" = No')
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def fake_ioreg(self, output: str, rc: int = 0) -> str:
+        path = self.dir / "ioreg"
+        (self.dir / "out.txt").write_text(output)
+        path.write_text(f'#!/bin/bash\ncat "{self.dir / "out.txt"}"\nexit {rc}\n')
+        path.chmod(0o755)
+        return str(path)
+
+    def guard(self, ioreg: str) -> tuple[int, str]:
+        env = {**os.environ, "IOREG": ioreg}
+        out = subprocess.run(["bash", "-c", f'source "{LID}"; lid_guard'], env=env, capture_output=True,
+                             text=True, timeout=30)
+        return out.returncode, out.stdout.strip()
+
+    def test_closed_lid_stops(self):
+        self.assertEqual(self.guard(self.fake_ioreg(self.CLOSED)), (1, "lid closed (the Mac sleeps)"))
+
+    def test_open_lid_passes(self):
+        self.assertEqual(self.guard(self.fake_ioreg(self.OPEN)), (0, ""))
+
+    def test_mac_without_a_lid_passes(self):
+        # A Mac mini or iMac: no AppleClamshellState at all.
+        self.assertEqual(self.guard(self.fake_ioreg("")), (0, ""))
+
+    def test_no_ioreg_passes(self):
+        # Linux or WSL: there's no ioreg, so the guard must never stop the run.
+        self.assertEqual(self.guard(str(self.dir / "missing-ioreg")), (0, ""))
+
+    def test_failing_ioreg_passes(self):
+        self.assertEqual(self.guard(self.fake_ioreg(self.CLOSED, rc=1)), (0, ""))
 
 
 class AgentCommand(unittest.TestCase):
