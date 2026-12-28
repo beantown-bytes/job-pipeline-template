@@ -63,11 +63,21 @@ launchctl kickstart gui/$(id -u)/<label>   # fire once now (still subject to --c
 The installer writes `~/Library/LaunchAgents/<label>.plist` from `delivery.run_window` (one entry per
 weekday × hour at :05, so 40 entries for Mon–Fri 7–14) and loads it. `<label>` is
 `delivery.launchd_label` (default `local.job-pipeline`). The plist is built for this machine from the
-repo's own path, and is never committed. If `AGENT_CMD` or `RUN_LIMIT_MINUTES` is set when you run the
-installer, it is written into the plist; re-run without them to go back to the defaults.
+repo's own path, and is never committed. If `AGENT_CMD`, `RUN_LIMIT_MINUTES`, `LOG_KEEP_DAYS` or
+`SKIP_IF_LID_CLOSED` is set when you run the installer, it is written into the plist; re-run without them
+to go back to the defaults.
 
 launchd uses the Mac's clock, and the installer warns if that isn't the window's time zone. If the Mac
 sleeps through firings, launchd runs once on wake; a wake outside the window stops at the check.
+
+**Keep the lid open during the run window.** With the lid closed and no external display, a Mac sleeps and
+wakes only for a few seconds at a time, and launchd fires the check during one of those wakes. A run started
+then freezes when the Mac sleeps again: the agent's command timeout runs out in clock time and nothing is
+delivered. So `run-headless.sh` skips a due run while the lid is closed (`scripts/lid-guard.sh`): it logs
+`check=run; lid closed (the Mac sleeps); skipping (next check retries)`, and the next hourly check after you
+open the lid runs as usual. On the last check of the day, smtp still sends the "run failed" note; agent-email
+can't. If you run the Mac closed on an external display, it doesn't sleep: install with
+`SKIP_IF_LID_CLOSED=0` to run anyway. A Mac with no lid, Linux and WSL are never skipped.
 
 ### Matching the run window (cron, systemd, Task Scheduler)
 Only the launchd installer reads `delivery.run_window`. With cron, a systemd timer or Task Scheduler you
@@ -192,7 +202,9 @@ task is disabled, not deleted.
 ## Pieces
 | File | Role |
 |---|---|
-| `scripts/run-headless.sh` | Trigger 1's entry point: `--check` -> stop on `done`/`outside-window`; lock; the agent (`AGENT_CMD`) with the prompt, stopped after `RUN_LIMIT_MINUTES` (default 50; `scripts/run-with-limit.sh`) so a hang can't block later checks (`--no-limit` or `RUN_LIMIT_MINUTES=0` turns it off for one manual run); log; macOS notification if the agent fails, times out, or no delivered marker appears |
+| `scripts/run-headless.sh` | Trigger 1's entry point: `--check` -> stop on `done`/`outside-window`; lock; the agent (`AGENT_CMD`) with the prompt, stopped after `RUN_LIMIT_MINUTES` (default 50; `scripts/run-with-limit.sh`) so a hang can't block later checks (`--no-limit` or `RUN_LIMIT_MINUTES=0` turns it off for one manual run); log; macOS notification if the agent fails, times out, or no delivered marker appears. Each firing first drops logs older than `LOG_KEEP_DAYS` (default 7; `src/prune_logs.py`), and a due run is skipped while a Mac's lid is closed (see "launchd") |
+| `scripts/lid-guard.sh` | `lid_guard`, run by `run-headless.sh` after `--check`: a due run doesn't start while a Mac's lid is closed (`SKIP_IF_LID_CLOSED=0` turns it off) |
+| `src/prune_logs.py` | Keeps `user/logs/` to the last `LOG_KEEP_DAYS` days: deletes older per-run logs and trims older lines from `runs.log`, `launchd.log` and `cron.log` (`--dry-run` shows what would go) |
 | `scripts/agent-command.sh` | Builds the agent's command from `AGENT_CMD` (see "The agent" above) |
 | `scripts/install-launchd.py` | Writes and loads the launchd plist (see "launchd") |
 | `scripts/checkout-guard.sh` | `checkout_guard`, run by `run-headless.sh` after `--check`: the run starts only if this folder is on `main` with no uncommitted code changes (see "Working on the pipeline") |
@@ -269,11 +281,13 @@ in `user/logs/runs.log` and a macOS notification, when:
 
 Untracked files never count. On the last check of the day, a stopped run still sends the "run failed"
 note. Exit codes: 1 = `--check` failed unexpectedly, 2 = no delivered marker, 3 = guard, 4 = invalid
-config (`python src/validate_config.py` lists the problems), 124 = time limit.
+config (`python src/validate_config.py` lists the problems), 124 = time limit. A run skipped because the lid
+is closed, or because the previous run is still going, exits 0.
 
 ## Checking on it
 - One line per firing: `user/logs/runs.log`. Full agent output per run: `user/logs/YYYY-MM-DD-HHMM.log`.
-  launchd errors: `user/logs/launchd.log`.
+  launchd errors: `user/logs/launchd.log`. Only the last 7 days are kept (`LOG_KEEP_DAYS`; 0 keeps
+  everything); `.venv/bin/python src/prune_logs.py --dry-run` shows what the next firing would drop.
 - Delivered today? `ls user/new/$(date +%F)-delivered.json`
 - What it sent: your inbox, subject `Job matches YYYY-MM-DD`.
 - What it committed (only with `git.commit_daily: true`): `git log --oneline -3` shows

@@ -11,8 +11,8 @@ The job's label comes from `delivery.launchd_label` (default `local.job-pipeline
 for this machine from the repo's own path and is never committed. To change the label, run
 --uninstall first: it removes the agent under the label currently in the config.
 
-AGENT_CMD and RUN_LIMIT_MINUTES (scripts/run-headless.sh), if set when you run this, are written into the
-plist, so every firing uses them. Re-run without them to go back to the defaults.
+AGENT_CMD, RUN_LIMIT_MINUTES, LOG_KEEP_DAYS and SKIP_IF_LID_CLOSED (scripts/run-headless.sh), if set when you
+run this, are written into the plist, so every firing uses them. Re-run without them to go back to the defaults.
 
   .venv/bin/python scripts/install-launchd.py              # write plist + (re)load the agent
   .venv/bin/python scripts/install-launchd.py --print      # print the plist; install nothing
@@ -38,7 +38,8 @@ from validate_config import LAUNCHD_LABEL_RE as LABEL_RE  # noqa: E402  (one def
 
 DEFAULT_LABEL = "local.job-pipeline"
 MINUTE = 5
-RUNNER_ENV = ("AGENT_CMD", "RUN_LIMIT_MINUTES")   # run-headless.sh settings carried into the plist
+# run-headless.sh settings carried into the plist
+RUNNER_ENV = ("AGENT_CMD", "RUN_LIMIT_MINUTES", "LOG_KEEP_DAYS", "SKIP_IF_LID_CLOSED")
 
 
 def label_from(criteria: dict) -> str:
